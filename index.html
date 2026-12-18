@@ -66,6 +66,9 @@ button.btn:disabled{opacity:.45;cursor:default}
   border-radius:10px;padding:9px 10px;font-size:14px;outline:none}
 .meta select:focus{border-color:var(--accent)}
 .meta .flabel{font-size:11px;color:var(--muted);font-weight:600;margin-bottom:-4px}
+.ocrline{font-size:12px;line-height:1.4;color:var(--accent2)}
+.ocrline.found{color:#7ee2ae}
+.ocrline.failed,.ocrline.notfound{color:var(--muted)}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 .chip{background:var(--card2);border:1px solid var(--line);border-radius:999px;
   padding:5px 11px;font-size:13px;font-weight:600}
@@ -194,9 +197,16 @@ const I18N = {
     cleared:'Išvalyta.',
     confirmClear:'Išvalyti visus puslapius?',
     sortFolders:'Rūšiuoti į aplankus ZIP viduje',
-    sortNote:'📁 Tipas atpažįstamas automatiškai iš dokumento teksto arba failo pavadinimo. Aplanką galima pakeisti prie kiekvieno puslapio. Jei dokumentas skenuotas be teksto — bus „outher“, pakeisk ranka.',
+    sortNote:'📁 Tipas atpažįstamas automatiškai iš dokumento teksto arba failo pavadinimo. Skenuoti puslapiai be teksto atpažįstami OCR būdu naršyklėje (failai nesiunčiami; pirmą kartą gali užtrukti, kol atsisiunčiami OCR duomenys). Aplanką galima pakeisti prie kiekvieno puslapio.',
     folderNames:'Aplankų pavadinimai', folderReset:'Atstatyti pavadinimus',
     folderLabel:'Aplankas', autoTag:'auto',
+    ocrQueued:'⏳ Laukia teksto atpažinimo (OCR)…',
+    ocrRunning:pct=>`🔎 Atpažįstamas tekstas (OCR)… ${pct}%`,
+    ocrFound:name=>`✅ OCR atpažino: ${name}`,
+    ocrNone:'🔎 OCR tipo nerado — liko „outher“. Pakeisk ranka, jei reikia.',
+    ocrFailed:'⚠️ OCR nepavyko — liko „outher“. Pakeisk ranka, jei reikia.',
+    ocrWorking:(a,b)=>`🔎 OCR: skenuotas puslapis ${a}/${b}… Pirmą kartą gali užtrukti ilgiau.`,
+    ocrSummary:(done,found,failed)=>`OCR: patikrinta ${done}, atpažinta ${found}` + (failed ? `, nepavyko ${failed}` : '') + '.',
     typeNames:{allocation:'Allocation sheet',delivery:'Delivery',induction:'Induction',powra:'POWRA',toolbox:'Tool box talk',other:'Kita'},
   },
   en: {
@@ -222,9 +232,16 @@ const I18N = {
     cleared:'Cleared.',
     confirmClear:'Clear all pages?',
     sortFolders:'Sort into folders inside the ZIP',
-    sortNote:'📁 The type is detected automatically from the document text or file name. You can change the folder on each page. Scanned documents without text go to “outher” — change it manually.',
+    sortNote:'📁 The type is detected automatically from the document text or file name. Scanned pages without text are recognised with OCR in your browser (files are never uploaded; the first run may take a while while OCR data downloads). You can change the folder on each page.',
     folderNames:'Folder names', folderReset:'Reset names',
     folderLabel:'Folder', autoTag:'auto',
+    ocrQueued:'⏳ Waiting for text recognition (OCR)…',
+    ocrRunning:pct=>`🔎 Recognising text (OCR)… ${pct}%`,
+    ocrFound:name=>`✅ OCR recognised: ${name}`,
+    ocrNone:'🔎 OCR found no type — left in “outher”. Change it manually if needed.',
+    ocrFailed:'⚠️ OCR failed — left in “outher”. Change it manually if needed.',
+    ocrWorking:(a,b)=>`🔎 OCR: scanned page ${a}/${b}… The first run may take longer.`,
+    ocrSummary:(done,found,failed)=>`OCR: checked ${done}, recognised ${found}` + (failed ? `, failed ${failed}` : '') + '.',
     typeNames:{allocation:'Allocation sheet',delivery:'Delivery',induction:'Induction',powra:'POWRA',toolbox:'Tool box talk',other:'Other'},
   }
 };
@@ -257,7 +274,7 @@ function saveFolderNames(){
 function normText(s){
   return ' ' + (s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').replace(/\s+/g,' ').trim() + ' ';
 }
-function detectFolder(text, fileName){
+function detectFolderScored(text, fileName){
   const body = normText(text), name = normText(fileName);
   let best = 'other', bestScore = 0;
   for(const f of FOLDERS){
@@ -270,7 +287,10 @@ function detectFolder(text, fileName){
     }
     if(score > bestScore){ bestScore = score; best = f.key; }
   }
-  return best;
+  return {key: best, score: bestScore};
+}
+function detectFolder(text, fileName){
+  return detectFolderScored(text, fileName).key;
 }
 
 const $ = id => document.getElementById(id);
@@ -278,6 +298,7 @@ const docs = new Map();   // id -> {id,name,bytes,pdfjs}
 let pages = [];           // {id,docId,srcName,pageIndex,w,h,extra,customName}
 let seq = 0;
 let modalPageId = null;
+let ocrRunning = false;
 
 function setStatus(msg, kind){
   const el = $('status');
@@ -351,8 +372,20 @@ async function handleFiles(files){
     catch(e){ errs.push(e.message || String(e)); }
   }
   renderAll();
-  if(errs.length) setStatus(errs.join('\n'), msgs.length ? 'warn' : 'err');
-  else setStatus(msgs.join('\n'));
+  // OCR fallback for scanned pages (little/no text layer, not classified).
+  // Cards are already on screen, so each page shows its OCR progress.
+  let ocrRes = null;
+  while(pages.some(p=>p.ocrState==='queued' && !p.folderManual)){
+    const r = await runOcrQueue();
+    if(!ocrRes) ocrRes = {done:0, found:0, failed:0};
+    ocrRes.done += r.done; ocrRes.found += r.found; ocrRes.failed += r.failed;
+  }
+  renderMeta();
+  const ocrLine = (ocrRes && ocrRes.done)
+    ? t().ocrSummary(ocrRes.done, ocrRes.found, ocrRes.failed) : '';
+  if(errs.length) setStatus([errs.join('\n'), ocrLine].filter(Boolean).join('\n'),
+    msgs.length ? 'warn' : 'err');
+  else setStatus([msgs.join('\n'), ocrLine].filter(Boolean).join('\n'));
 }
 
 async function handleOne(name, bytes, depth, msgs){
@@ -421,9 +454,17 @@ async function addPdf(name, bytes){
       const tc = await page.getTextContent();
       text = tc.items.map(it=>it.str).join(' ');
     }catch(e){ /* scanned page without text */ }
+    const det = detectFolderScored(text, name);
+    const textLen = text.trim().length;
+    // Confident = a keyword hit in the text layer or the file name.
+    // OCR only when not confident AND little/no extractable text
+    // (a scanned page), so text-layer PDFs never wait for OCR.
+    const confident = det.key !== 'other' && det.score >= 5;
+    const needsOcr = !confident && textLen < 120;
     pages.push({id:++seq, docId:id, srcName:name, pageIndex:i-1,
       w:vp.width, h:vp.height, extra:0, customName:'',
-      folder: detectFolder(text, name)});
+      folder: det.key, folderManual:false,
+      ocrState: needsOcr ? 'queued' : 'none', ocrProgress:0, ocrFolder:''});
   }
   return pdfjs.numPages;
 }
@@ -456,7 +497,9 @@ function renderMeta(){
       opt.textContent = `${f.icon} ${folderName(f.key)}`;
     });
     if(document.activeElement !== sel) sel.value = p.folder;
+    updateOcrLine(p);
   });
+  $('btnZip').disabled = ocrRunning; // folders may still change under OCR
   const counts = {};
   pages.forEach(p=>{ counts[p.folder] = (counts[p.folder]||0) + 1; });
   $('folderSummary').innerHTML = FOLDERS
@@ -475,6 +518,7 @@ function pageCard(p, i){
       <input type="text" autocomplete="off">
       <div class="flabel"></div>
       <select class="folderSel"></select>
+      <div class="ocrline" style="display:none"></div>
       <div class="btns">
         <button class="btn rotL" title="⟲">⟲</button>
         <button class="btn rotR" title="⟳">⟳</button>
@@ -491,7 +535,12 @@ function pageCard(p, i){
   const sel = card.querySelector('.folderSel');
   sel.innerHTML = FOLDERS.map(f=>`<option value="${f.key}"></option>`).join('');
   sel.value = p.folder;
-  sel.addEventListener('change', ()=>{ p.folder = sel.value; renderMeta(); });
+  sel.addEventListener('change', ()=>{
+    p.folder = sel.value;
+    p.folderManual = true; // OCR must never override a manual choice
+    if(p.ocrState === 'queued') p.ocrState = 'none';
+    renderMeta();
+  });
   card.querySelector('.thumb').onclick = ()=> openModal(p.id);
   card.querySelector('.rotL').onclick = ()=> rotatePage(p,-90);
   card.querySelector('.rotR').onclick = ()=> rotatePage(p, 90);
@@ -528,6 +577,166 @@ function rotatePage(p, deg){
   p.extra = ((p.extra + deg) % 360 + 360) % 360;
   renderThumb(p); renderMeta();
   if(modalPageId === p.id) renderModal(p);
+}
+
+/* ---------- OCR fallback for scanned pages ----------
+   Tesseract.js is loaded lazily from CDN only when a page actually
+   needs OCR. Everything runs in the browser; files are not uploaded.
+   Any failure/timeout leaves the page in 'outher' and the app usable. */
+const OCR_TIMEOUT_MS = 60000;       // per page recognition
+const OCR_INIT_TIMEOUT_MS = 90000;  // first load: library + language data
+let ocrWorker = null, ocrPromise = null, ocrCurrent = null;
+let ocrIdleTimer = null, tesseractLoad = null;
+
+function withTimeout(promise, ms, label){
+  return Promise.race([promise,
+    new Promise((_, rej)=> setTimeout(()=> rej(new Error(label)), ms))]);
+}
+function updateOcrLine(p){
+  const card = document.querySelector(`.page[data-id="${p.id}"]`);
+  const el = card && card.querySelector('.ocrline');
+  if(!el) return;
+  let txt = '';
+  switch(p.ocrState){
+    case 'queued':   txt = t().ocrQueued; break;
+    case 'running':  txt = t().ocrRunning(p.ocrProgress || 0); break;
+    case 'found':    txt = t().ocrFound(folderName(p.ocrFolder || p.folder)); break;
+    case 'notfound': txt = t().ocrNone; break;
+    case 'failed':   txt = t().ocrFailed; break;
+  }
+  el.textContent = txt;
+  el.className = 'ocrline ' + (p.ocrState || '');
+  el.style.display = txt ? 'block' : 'none';
+}
+function loadTesseract(){
+  if(window.Tesseract) return Promise.resolve();
+  if(tesseractLoad) return tesseractLoad;
+  tesseractLoad = new Promise((resolve, reject)=>{
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+    s.onload = ()=> window.Tesseract ? resolve() : reject(new Error('OCR load'));
+    s.onerror = ()=>{ tesseractLoad = null; reject(new Error('OCR load')); };
+    document.head.appendChild(s);
+  });
+  return withTimeout(tesseractLoad, 30000, 'OCR load timeout')
+    .catch(e=>{ tesseractLoad = null; throw e; });
+}
+async function getOcrWorker(){
+  if(ocrIdleTimer){ clearTimeout(ocrIdleTimer); ocrIdleTimer = null; }
+  if(ocrWorker) return ocrWorker;
+  await loadTesseract();
+  const wp = Tesseract.createWorker('eng', 1, {logger: m=>{
+    if(ocrCurrent && typeof m.progress === 'number'){
+      const pct = Math.round(m.progress * 100);
+      if(pct !== ocrCurrent.ocrProgress){
+        ocrCurrent.ocrProgress = pct;
+        updateOcrLine(ocrCurrent);
+      }
+    }
+  }});
+  // If init times out but later succeeds, keep that worker for next time.
+  wp.then(w=>{ if(!ocrWorker) ocrWorker = w; }).catch(()=>{});
+  ocrWorker = await withTimeout(wp, OCR_INIT_TIMEOUT_MS, 'OCR init timeout');
+  return ocrWorker;
+}
+async function killOcrWorker(){
+  const w = ocrWorker; ocrWorker = null;
+  if(w){ try{ await withTimeout(w.terminate(), 5000, 'OCR terminate'); }catch(e){} }
+}
+function rotateCanvas(canvas, deg){
+  const out = document.createElement('canvas');
+  out.width = canvas.height; out.height = canvas.width;
+  const ctx = out.getContext('2d');
+  ctx.translate(out.width / 2, out.height / 2);
+  ctx.rotate(deg * Math.PI / 180);
+  ctx.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+  return out;
+}
+async function ocrPage(p){
+  p.ocrState = 'running'; p.ocrProgress = 0; ocrCurrent = p;
+  updateOcrLine(p);
+  try{
+    await getOcrWorker();
+    if(p.folderManual || !pages.includes(p)){ p.ocrState = 'none'; return 'skipped'; }
+    const canvas = document.createElement('canvas');
+    await renderInto(p, canvas, 1600); // ~200 dpi on A4: readable, phone-safe
+    const attempt = async cv=>{
+      const worker = await getOcrWorker();
+      p.ocrProgress = 0; updateOcrLine(p);
+      try{
+        const result = await withTimeout(worker.recognize(cv),
+          OCR_TIMEOUT_MS, 'OCR timeout');
+        return (result && result.data && result.data.text) || '';
+      }catch(e){
+        await killOcrWorker(); // hung/broken worker: next attempt starts fresh
+        throw e;
+      }
+    };
+    let text = await attempt(canvas);
+    let det = detectFolderScored(text, '');
+    // Sideways scan (e.g. a landscape allocation sheet scanned upright):
+    // OCR reads almost nothing, so retry with the image turned both ways.
+    // Skipped when the first pass already read plenty of text — then the
+    // page is upright and simply has no known heading.
+    if(det.key === 'other' && text.trim().length < 300){
+      for(const deg of [90, -90]){
+        if(p.folderManual || !pages.includes(p)) break;
+        const rText = await attempt(rotateCanvas(canvas, deg));
+        const rDet = detectFolderScored(rText, '');
+        if(rDet.key !== 'other'){ det = rDet; text = rText; break; }
+      }
+    }
+    if(det.key !== 'other' && !p.folderManual && pages.includes(p)){
+      p.folder = det.key; p.ocrFolder = det.key; p.ocrState = 'found';
+      return 'found';
+    }
+    p.ocrState = p.folderManual ? 'none' : 'notfound';
+    return 'notfound';
+  }catch(e){
+    console.warn('OCR failed for page', p.id, e);
+    p.ocrState = 'failed'; // stays in 'outher', user can change manually
+    return 'failed';
+  }finally{
+    if(ocrCurrent === p) ocrCurrent = null;
+    p.ocrProgress = 100;
+    updateOcrLine(p); renderMeta();
+  }
+}
+function runOcrQueue(){
+  if(ocrPromise) return ocrPromise;
+  ocrRunning = true; renderMeta();
+  const promise = (async ()=>{
+    let done = 0, found = 0, failed = 0;
+    try{
+      while(true){
+        pages.forEach(p=>{
+          if(p.ocrState === 'queued' && p.folderManual){
+            p.ocrState = 'none'; updateOcrLine(p);
+          }
+        });
+        const pending = pages.filter(p=>p.ocrState === 'queued');
+        if(!pending.length) break;
+        setStatus(t().ocrWorking(done + 1, done + pending.length));
+        const r = await ocrPage(pending[0]); // one at a time: phone memory
+        if(r !== 'skipped'){
+          done++;
+          if(r === 'found') found++;
+          if(r === 'failed') failed++;
+        }
+        renderMeta();
+      }
+    }finally{
+      ocrRunning = false;
+      renderMeta();
+      // Free the worker after a short idle; a new upload reuses it.
+      if(ocrIdleTimer) clearTimeout(ocrIdleTimer);
+      ocrIdleTimer = setTimeout(()=>{ if(!ocrRunning) killOcrWorker(); }, 30000);
+    }
+    return {done, found, failed};
+  })();
+  ocrPromise = promise;
+  promise.then(()=>{ if(ocrPromise === promise) ocrPromise = null; });
+  return promise;
 }
 
 /* ---------- toolbar ---------- */
@@ -617,7 +826,7 @@ async function downloadSingle(p){
   saveBlob(new Blob([bytes], {type:'application/pdf'}), pageName(p,i) + '.pdf');
 }
 $('btnZip').onclick = async ()=>{
-  if(!pages.length) return;
+  if(!pages.length || ocrRunning) return;
   const btn = $('btnZip'); btn.disabled = true;
   setStatus(t().working);
   try{
