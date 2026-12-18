@@ -62,6 +62,22 @@ button.btn:disabled{opacity:.45;cursor:default}
 .meta{padding:10px 10px 12px;display:flex;flex-direction:column;gap:8px}
 .meta .src{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .meta input{width:100%;font-size:14px;padding:9px 10px}
+.meta select{width:100%;background:var(--card2);border:1px solid var(--line);color:var(--text);
+  border-radius:10px;padding:9px 10px;font-size:14px;outline:none}
+.meta select:focus{border-color:var(--accent)}
+.meta .flabel{font-size:11px;color:var(--muted);font-weight:600;margin-bottom:-4px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.chip{background:var(--card2);border:1px solid var(--line);border-radius:999px;
+  padding:5px 11px;font-size:13px;font-weight:600}
+.chip b{color:var(--accent2)}
+details.folders{margin-top:12px}
+details.folders summary{cursor:pointer;color:var(--muted);font-size:14px;font-weight:600;padding:4px 0}
+.fgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+@media(max-width:560px){.fgrid{grid-template-columns:1fr}}
+.fgrid label{margin:0}
+.fgrid input{width:100%;margin-top:4px;font-size:14px;padding:9px 10px}
+.switch{display:flex;align-items:center;gap:9px;font-size:15px;font-weight:600;cursor:pointer}
+.switch input{width:20px;height:20px;accent-color:var(--accent)}
 .meta .btns{display:flex;gap:6px}
 .meta .btns button{flex:1;padding:9px 4px;font-size:16px}
 .meta .btns button.del{flex:0 0 42px;color:var(--red)}
@@ -110,6 +126,19 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:26px;line-
     <button class="btn" id="btnRotR">⟳ <span data-i="rotAllR">Visus dešinėn</span></button>
     <button class="btn" id="btnClear">🗑 <span data-i="clear">Išvalyti</span></button>
   </div>
+  <div class="row" style="margin-top:14px">
+    <label class="switch"><input type="checkbox" id="sortFolders" checked>
+      <span data-i="sortFolders">Rūšiuoti į aplankus ZIP viduje</span></label>
+  </div>
+  <p class="note" data-i="sortNote" style="margin:6px 0 0"></p>
+  <div class="chips" id="folderSummary"></div>
+  <details class="folders">
+    <summary data-i="folderNames">Aplankų pavadinimai</summary>
+    <div class="fgrid" id="folderNames"></div>
+    <div class="row" style="margin-top:10px">
+      <button class="btn" id="btnFolderReset">↺ <span data-i="folderReset">Atstatyti pavadinimus</span></button>
+    </div>
+  </details>
   <p class="count" id="count"></p>
 </section>
 
@@ -143,11 +172,11 @@ pdfjsLib.GlobalWorkerOptions.workerSrc =
 
 const I18N = {
   lt: {
-    title:'PDF tvarkytojas', subtitle:'Sukti · skaidyti į puslapius · pervadinti · ZIP',
+    title:'PDF tvarkytojas', subtitle:'Sukti · skaidyti · rūšiuoti į aplankus · ZIP',
     dropT:'Įkelk PDF, ZIP arba RAR', dropS:'Paspausk arba nutempk failus čia. Galima kelis iš karto.',
     privacy:'🔒 Failai niekur nesiunčiami — viskas vyksta tavo naršyklėje.',
     rarNote:'ℹ️ ZIP ir PDF veikia pilnai. RAR išpakavimas naršyklėje eksperimentinis — jei RAR nepavyktų atidaryti, išpakuok jį telefone/kompiuteryje ir įkelk PDF arba ZIP. Eksportas visada ZIP (RAR sukurti naršyklėje negalima).',
-    baseLabel:'Bazinis pavadinimas (failai: „… page 1“, „… page 2“ …)',
+    baseLabel:'Bazinis pavadinimas allocation / kita failams (… page 1, … page 2). Kiti tipai: Delivery, Induction, POWRA, Tool box talk',
     makeHoriz:'Padaryti horizontalius', rotAllL:'Visus kairėn', rotAllR:'Visus dešinėn', clear:'Išvalyti',
     exportZip:'Atsisiųsti ZIP',
     footer:'PDF tvarkytojas · failai apdorojami tik tavo įrenginyje',
@@ -164,13 +193,18 @@ const I18N = {
     exported:n=>`ZIP paruoštas: ${n} PDF failai ✅`,
     cleared:'Išvalyta.',
     confirmClear:'Išvalyti visus puslapius?',
+    sortFolders:'Rūšiuoti į aplankus ZIP viduje',
+    sortNote:'📁 Tipas atpažįstamas automatiškai iš dokumento teksto arba failo pavadinimo. Aplanką galima pakeisti prie kiekvieno puslapio. Jei dokumentas skenuotas be teksto — bus „outher“, pakeisk ranka.',
+    folderNames:'Aplankų pavadinimai', folderReset:'Atstatyti pavadinimus',
+    folderLabel:'Aplankas', autoTag:'auto',
+    typeNames:{allocation:'Allocation sheet',delivery:'Delivery',induction:'Induction',powra:'POWRA',toolbox:'Tool box talk',other:'Kita'},
   },
   en: {
-    title:'PDF tool', subtitle:'Rotate · split into pages · rename · ZIP',
+    title:'PDF tool', subtitle:'Rotate · split · sort into folders · ZIP',
     dropT:'Upload PDF, ZIP or RAR', dropS:'Tap or drop files here. Several at once is fine.',
     privacy:'🔒 Files are never uploaded — everything runs in your browser.',
     rarNote:'ℹ️ ZIP and PDF work fully. RAR extraction in the browser is experimental — if a RAR will not open, unpack it on your phone/computer and upload the PDF or ZIP. Export is always ZIP (browsers cannot create RAR).',
-    baseLabel:'Base name (files: “… page 1”, “… page 2” …)',
+    baseLabel:'Base name for allocation / other files (… page 1, … page 2). Other types: Delivery, Induction, POWRA, Tool box talk',
     makeHoriz:'Make horizontal', rotAllL:'All left', rotAllR:'All right', clear:'Clear',
     exportZip:'Download ZIP',
     footer:'PDF tool · files are processed only on your device',
@@ -187,10 +221,57 @@ const I18N = {
     exported:n=>`ZIP ready: ${n} PDF files ✅`,
     cleared:'Cleared.',
     confirmClear:'Clear all pages?',
+    sortFolders:'Sort into folders inside the ZIP',
+    sortNote:'📁 The type is detected automatically from the document text or file name. You can change the folder on each page. Scanned documents without text go to “outher” — change it manually.',
+    folderNames:'Folder names', folderReset:'Reset names',
+    folderLabel:'Folder', autoTag:'auto',
+    typeNames:{allocation:'Allocation sheet',delivery:'Delivery',induction:'Induction',powra:'POWRA',toolbox:'Tool box talk',other:'Other'},
   }
 };
 let lang = localStorage.getItem('pdfTvarkLang') || 'lt';
 const t = () => I18N[lang];
+
+/* ---------- document folders (names as on Edgaras USB) ---------- */
+const FOLDERS = [
+  {key:'allocation', def:'allocatoin sheets', icon:'📋',
+   kw:['daily allocation','allocation sheet','allocation']},
+  {key:'delivery',   def:'deliverys',         icon:'🚚',
+   kw:['delivery note','delivery ticket','deliveries','delivery']},
+  {key:'induction',  def:'inductions',        icon:'🎓',
+   kw:['site induction','induction']},
+  {key:'powra',      def:'powra',             icon:'⚠️',
+   kw:['point of work risk','powra']},
+  {key:'toolbox',    def:'tool box talks',    icon:'🧰',
+   kw:['tool box talk','toolbox talk','tool box','toolbox']},
+  {key:'other',      def:'outher',            icon:'📁', kw:[]},
+];
+let folderNames = {};
+try{ folderNames = JSON.parse(localStorage.getItem('pdfTvarkFolders') || '{}'); }catch(e){}
+function folderName(key){
+  const f = FOLDERS.find(x=>x.key===key) || FOLDERS[FOLDERS.length-1];
+  return sanitize(folderNames[key]) || f.def;
+}
+function saveFolderNames(){
+  localStorage.setItem('pdfTvarkFolders', JSON.stringify(folderNames));
+}
+function normText(s){
+  return ' ' + (s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').replace(/\s+/g,' ').trim() + ' ';
+}
+function detectFolder(text, fileName){
+  const body = normText(text), name = normText(fileName);
+  let best = 'other', bestScore = 0;
+  for(const f of FOLDERS){
+    let score = 0;
+    for(const kw of f.kw){
+      const k = ' ' + kw + ' ';
+      const inBody = body.split(k).length - 1;
+      score += inBody * kw.length;
+      if(name.includes(k)) score += 200 + kw.length; // file name wins
+    }
+    if(score > bestScore){ bestScore = score; best = f.key; }
+  }
+  return best;
+}
 
 const $ = id => document.getElementById(id);
 const docs = new Map();   // id -> {id,name,bytes,pdfjs}
@@ -211,11 +292,23 @@ function sanitize(name){
 function baseName(){
   return sanitize($('baseName').value) || 'Daily allocation sheet';
 }
-function defaultName(i){
-  return pages.length > 1 ? `${baseName()} page ${i+1}` : baseName();
+function typeBaseName(p){
+  switch(p.folder){
+    case 'delivery':  return 'Delivery';
+    case 'induction': return 'Induction';
+    case 'powra':     return 'POWRA';
+    case 'toolbox':   return 'Tool box talk';
+    default:          return baseName(); // allocation + other
+  }
+}
+function defaultName(p, i){
+  const same = pages.filter(x=>x.folder===p.folder);
+  const n = same.indexOf(p) + 1;
+  const base = typeBaseName(p);
+  return same.length > 1 ? `${base} page ${n}` : base;
 }
 function pageName(p, i){
-  return sanitize(p.customName) || defaultName(i);
+  return sanitize(p.customName) || defaultName(p, i);
 }
 function effDims(p){
   return (p.extra % 180 === 0) ? {w:p.w, h:p.h} : {w:p.h, h:p.w};
@@ -231,6 +324,7 @@ function applyLang(){
   });
   $('langLt').classList.toggle('on', lang==='lt');
   $('langEn').classList.toggle('on', lang==='en');
+  buildFolderEditor();
   renderMeta();
 }
 $('langLt').onclick = ()=>{ lang='lt'; localStorage.setItem('pdfTvarkLang',lang); applyLang(); };
@@ -322,8 +416,14 @@ async function addPdf(name, bytes){
   for(let i=1;i<=pdfjs.numPages;i++){
     const page = await pdfjs.getPage(i);
     const vp = page.getViewport({scale:1});
+    let text = '';
+    try{
+      const tc = await page.getTextContent();
+      text = tc.items.map(it=>it.str).join(' ');
+    }catch(e){ /* scanned page without text */ }
     pages.push({id:++seq, docId:id, srcName:name, pageIndex:i-1,
-      w:vp.width, h:vp.height, extra:0, customName:''});
+      w:vp.width, h:vp.height, extra:0, customName:'',
+      folder: detectFolder(text, name)});
   }
   return pdfjs.numPages;
 }
@@ -349,7 +449,20 @@ function renderMeta(){
     ori.classList.toggle('vert', !isHoriz(p));
     const input = card.querySelector('input');
     if(document.activeElement !== input) input.value = pageName(p,i);
+    card.querySelector('.flabel').textContent = '📁 ' + t().folderLabel;
+    const sel = card.querySelector('.folderSel');
+    [...sel.options].forEach(opt=>{
+      const f = FOLDERS.find(x=>x.key===opt.value);
+      opt.textContent = `${f.icon} ${folderName(f.key)}`;
+    });
+    if(document.activeElement !== sel) sel.value = p.folder;
   });
+  const counts = {};
+  pages.forEach(p=>{ counts[p.folder] = (counts[p.folder]||0) + 1; });
+  $('folderSummary').innerHTML = FOLDERS
+    .filter(f=>counts[f.key])
+    .map(f=>`<span class="chip">${f.icon} ${folderName(f.key)} <b>${counts[f.key]}</b></span>`)
+    .join('');
 }
 function pageCard(p, i){
   const card = document.createElement('div');
@@ -360,6 +473,8 @@ function pageCard(p, i){
     <div class="meta">
       <div class="src" title=""></div>
       <input type="text" autocomplete="off">
+      <div class="flabel"></div>
+      <select class="folderSel"></select>
       <div class="btns">
         <button class="btn rotL" title="⟲">⟲</button>
         <button class="btn rotR" title="⟳">⟳</button>
@@ -373,6 +488,10 @@ function pageCard(p, i){
   input.value = pageName(p,i);
   input.addEventListener('input', ()=>{ p.customName = input.value; });
   input.addEventListener('blur', ()=>{ if(!sanitize(input.value)) p.customName=''; renderMeta(); });
+  const sel = card.querySelector('.folderSel');
+  sel.innerHTML = FOLDERS.map(f=>`<option value="${f.key}"></option>`).join('');
+  sel.value = p.folder;
+  sel.addEventListener('change', ()=>{ p.folder = sel.value; renderMeta(); });
   card.querySelector('.thumb').onclick = ()=> openModal(p.id);
   card.querySelector('.rotL').onclick = ()=> rotatePage(p,-90);
   card.querySelector('.rotR').onclick = ()=> rotatePage(p, 90);
@@ -421,6 +540,34 @@ $('btnHorizontal').onclick = ()=>{
 };
 $('btnRotL').onclick = ()=>{ pages.forEach(p=>{ p.extra = ((p.extra-90)%360+360)%360; renderThumb(p); }); renderMeta(); };
 $('btnRotR').onclick = ()=>{ pages.forEach(p=>{ p.extra = (p.extra+90)%360; renderThumb(p); }); renderMeta(); };
+/* ---------- folder names editor ---------- */
+function buildFolderEditor(){
+  const box = $('folderNames');
+  box.innerHTML = '';
+  FOLDERS.forEach(f=>{
+    const lab = document.createElement('label');
+    lab.textContent = `${f.icon} ${t().typeNames[f.key]}`;
+    const inp = document.createElement('input');
+    inp.type = 'text'; inp.autocomplete = 'off';
+    inp.value = folderName(f.key);
+    inp.dataset.key = f.key;
+    inp.addEventListener('input', ()=>{
+      folderNames[f.key] = inp.value;
+      saveFolderNames(); renderMeta();
+    });
+    inp.addEventListener('blur', ()=>{ inp.value = folderName(f.key); });
+    lab.appendChild(inp);
+    box.appendChild(lab);
+  });
+}
+$('btnFolderReset').onclick = ()=>{
+  folderNames = {}; saveFolderNames();
+  buildFolderEditor(); renderMeta();
+};
+$('sortFolders').checked = localStorage.getItem('pdfTvarkSort') !== '0';
+$('sortFolders').addEventListener('change', e=>{
+  localStorage.setItem('pdfTvarkSort', e.target.checked ? '1' : '0');
+});
 $('btnClear').onclick = ()=>{
   if(pages.length && !confirm(t().confirmClear)) return;
   pages = []; docs.clear(); renderAll(); setStatus(t().cleared);
@@ -476,12 +623,16 @@ $('btnZip').onclick = async ()=>{
   try{
     const zip = new JSZip();
     const used = new Map();
+    const sort = $('sortFolders').checked;
     for(let i=0;i<pages.length;i++){
       let name = pageName(pages[i], i);
-      const seen = used.get(name.toLowerCase()) || 0;
-      used.set(name.toLowerCase(), seen+1);
+      const dir = sort ? folderName(pages[i].folder) : '';
+      const dedupeKey = (dir + '/' + name).toLowerCase();
+      const seen = used.get(dedupeKey) || 0;
+      used.set(dedupeKey, seen+1);
       if(seen) name = `${name} (${seen+1})`;
-      zip.file(name + '.pdf', await makePagePdf(pages[i]));
+      const path = dir ? `${dir}/${name}.pdf` : `${name}.pdf`;
+      zip.file(path, await makePagePdf(pages[i]));
     }
     const blob = await zip.generateAsync({type:'blob', compression:'DEFLATE'});
     saveBlob(blob, baseName() + '.zip');
