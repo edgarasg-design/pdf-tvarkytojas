@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="lt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>PDF tvarkytojas — sukti, skaidyti, pervadinti</title>
+<meta name="description" content="Įkelk PDF, ZIP arba RAR, pasuk puslapius horizontaliai, padalink į atskirus PDF ir atsisiųsk ZIP. Viskas naršyklėje.">
+<style>
+:root{
+  --bg:#0d1117; --card:#161b22; --card2:#1c2330; --line:#2a3342;
+  --text:#e8edf5; --muted:#93a1b5; --accent:#ff7a1a; --accent2:#ffb347;
+  --green:#2fbf71; --red:#ff5252; --radius:16px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+body{max-width:1100px;margin:0 auto;padding:14px 14px 110px}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0 4px}
+.logo{font-size:34px;line-height:1}
+h1{font-size:22px;margin:0;flex:1;min-width:180px}
+h1 small{display:block;font-size:13px;font-weight:400;color:var(--muted);margin-top:3px}
+.lang{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.lang button{background:transparent;color:var(--muted);border:0;padding:9px 16px;font-size:15px;font-weight:700;cursor:pointer}
+.lang button.on{background:var(--accent);color:#14100c}
+.drop{margin:16px 0 10px;border:2px dashed #3d4a61;border-radius:var(--radius);
+  background:linear-gradient(180deg,#141a26,#10151f);padding:30px 16px;text-align:center;cursor:pointer;transition:.15s}
+.drop:hover,.drop.over{border-color:var(--accent);background:#1a1a20}
+.drop .big{font-size:44px}
+.drop .t{font-size:18px;font-weight:700;margin:8px 0 4px}
+.drop .s{color:var(--muted);font-size:14px}
+.note{color:var(--muted);font-size:13px;line-height:1.5;margin:8px 2px}
+.note b{color:var(--accent2)}
+#status{display:none;margin:10px 0;padding:12px 14px;border-radius:12px;font-size:14px;line-height:1.45;
+  background:#12261c;border:1px solid #1f4d36;color:#b9f0d2;white-space:pre-line}
+#status.err{background:#2b1418;border-color:#5c232b;color:#ffc4c9}
+#status.warn{background:#2b2110;border-color:#5c4718;color:#ffe1a8}
+.panel{display:none;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px;margin:14px 0}
+.panel.show{display:block}
+.panel label{font-size:13px;color:var(--muted);display:block;margin-bottom:6px;font-weight:600}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input[type=text]{background:var(--card2);border:1px solid var(--line);color:var(--text);
+  border-radius:10px;padding:11px 12px;font-size:16px;outline:none}
+input[type=text]:focus{border-color:var(--accent)}
+#baseName{flex:1;min-width:200px}
+button.btn{background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:12px;
+  padding:11px 14px;font-size:15px;font-weight:600;cursor:pointer}
+button.btn:active{transform:scale(.98)}
+button.btn.primary{background:var(--accent);border-color:var(--accent);color:#171008}
+button.btn.green{background:var(--green);border-color:var(--green);color:#07150d}
+button.btn:disabled{opacity:.45;cursor:default}
+.count{color:var(--muted);font-size:14px;margin:4px 2px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;margin-top:14px}
+@media(max-width:560px){.grid{grid-template-columns:1fr 1fr;gap:10px}h1{font-size:19px}}
+.page{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;display:flex;flex-direction:column}
+.thumb{position:relative;background:#e9ebef;min-height:150px;display:flex;align-items:center;justify-content:center;cursor:zoom-in}
+.thumb canvas{max-width:100%;height:auto;display:block}
+.thumb .loading{color:#666;font-size:13px;padding:40px 0}
+.badge{position:absolute;top:8px;left:8px;background:rgba(10,12,16,.85);color:#fff;font-size:11px;
+  font-weight:700;padding:4px 9px;border-radius:999px}
+.badge.ori{left:auto;right:8px;background:rgba(47,191,113,.92);color:#06130c}
+.badge.ori.vert{background:rgba(255,122,26,.95);color:#1a0f04}
+.meta{padding:10px 10px 12px;display:flex;flex-direction:column;gap:8px}
+.meta .src{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta input{width:100%;font-size:14px;padding:9px 10px}
+.meta .btns{display:flex;gap:6px}
+.meta .btns button{flex:1;padding:9px 4px;font-size:16px}
+.meta .btns button.del{flex:0 0 42px;color:var(--red)}
+.bar{position:fixed;left:0;right:0;bottom:0;background:rgba(13,17,23,.94);backdrop-filter:blur(8px);
+  border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom));display:none;z-index:20}
+.bar.show{display:block}
+.bar .in{max-width:1100px;margin:0 auto;display:flex;gap:8px}
+.bar button{flex:1;padding:15px 8px;font-size:16px;border-radius:14px}
+.modal{display:none;position:fixed;inset:0;background:rgba(5,7,10,.93);z-index:50;padding:14px;overflow:auto}
+.modal.show{display:block}
+.modal .box{max-width:900px;margin:0 auto}
+.modal canvas{width:100%;height:auto;background:#fff;border-radius:8px}
+.modal .row{margin:12px 0}
+.modal .title{font-weight:700;flex:1;min-width:140px;word-break:break-word}
+footer{color:var(--muted);font-size:12px;text-align:center;margin-top:26px;line-height:1.6}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">📄</div>
+  <h1><span data-i="title">PDF tvarkytojas</span><small data-i="subtitle">Sukti · skaidyti į puslapius · pervadinti · ZIP</small></h1>
+  <div class="lang">
+    <button id="langLt" class="on">LT</button><button id="langEn">EN</button>
+  </div>
+</header>
+
+<div class="drop" id="drop">
+  <div class="big">📂</div>
+  <div class="t" data-i="dropT">Įkelk PDF, ZIP arba RAR</div>
+  <div class="s" data-i="dropS">Paspausk arba nutempk failus čia. Galima kelis iš karto.</div>
+</div>
+<input type="file" id="fileInput" accept=".pdf,.zip,.rar,application/pdf,application/zip,application/x-rar-compressed" multiple hidden>
+
+<p class="note" data-i="privacy">🔒 Failai niekur nesiunčiami — viskas vyksta tavo naršyklėje.</p>
+<p class="note" data-i="rarNote"></p>
+<div id="status"></div>
+
+<section class="panel" id="panel">
+  <label for="baseName" data-i="baseLabel">Bazinis pavadinimas (failai: „… page 1“, „… page 2“ …)</label>
+  <div class="row">
+    <input type="text" id="baseName" value="Daily allocation sheet" autocomplete="off">
+  </div>
+  <div class="row" style="margin-top:12px">
+    <button class="btn primary" id="btnHorizontal">↔️ <span data-i="makeHoriz">Padaryti horizontalius</span></button>
+    <button class="btn" id="btnRotL">⟲ <span data-i="rotAllL">Visus kairėn</span></button>
+    <button class="btn" id="btnRotR">⟳ <span data-i="rotAllR">Visus dešinėn</span></button>
+    <button class="btn" id="btnClear">🗑 <span data-i="clear">Išvalyti</span></button>
+  </div>
+  <p class="count" id="count"></p>
+</section>
+
+<div class="grid" id="grid"></div>
+
+<footer data-i="footer"></footer>
+
+<div class="bar" id="bar"><div class="in">
+  <button class="btn green" id="btnZip">⬇️ <span data-i="exportZip">Atsisiųsti ZIP</span></button>
+</div></div>
+
+<div class="modal" id="modal">
+  <div class="box">
+    <div class="row">
+      <div class="title" id="modalTitle"></div>
+      <button class="btn" id="modalRotL">⟲</button>
+      <button class="btn" id="modalRotR">⟳</button>
+      <button class="btn" id="modalClose">✕</button>
+    </div>
+    <canvas id="modalCanvas"></canvas>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+'use strict';
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+const I18N = {
+  lt: {
+    title:'PDF tvarkytojas', subtitle:'Sukti · skaidyti į puslapius · pervadinti · ZIP',
+    dropT:'Įkelk PDF, ZIP arba RAR', dropS:'Paspausk arba nutempk failus čia. Galima kelis iš karto.',
+    privacy:'🔒 Failai niekur nesiunčiami — viskas vyksta tavo naršyklėje.',
+    rarNote:'ℹ️ ZIP ir PDF veikia pilnai. RAR išpakavimas naršyklėje eksperimentinis — jei RAR nepavyktų atidaryti, išpakuok jį telefone/kompiuteryje ir įkelk PDF arba ZIP. Eksportas visada ZIP (RAR sukurti naršyklėje negalima).',
+    baseLabel:'Bazinis pavadinimas (failai: „… page 1“, „… page 2“ …)',
+    makeHoriz:'Padaryti horizontalius', rotAllL:'Visus kairėn', rotAllR:'Visus dešinėn', clear:'Išvalyti',
+    exportZip:'Atsisiųsti ZIP',
+    footer:'PDF tvarkytojas · failai apdorojami tik tavo įrenginyje',
+    pages:n=>`Puslapių: ${n}. Kiekvienas taps atskiru PDF faile ZIP archyve.`,
+    page:'Puslapis', horiz:'horizontalus', vert:'vertikalus',
+    loading:'Kraunama…', working:'Dirbama…',
+    added:(f,p)=>`Pridėta: ${f} (${p} psl.)`,
+    noPdf:name=>`„${name}“ viduje PDF nerasta.`,
+    badFile:name=>`Nepavyko atidaryti „${name}“. Patikrink, ar failas nepažeistas ir be slaptažodžio.`,
+    rarFail:name=>`Nepavyko išpakuoti RAR „${name}“ naršyklėje. Išpakuok jį telefone/kompiuteryje ir įkelk PDF arba ZIP.`,
+    unsupported:name=>`„${name}“ — nepalaikomas formatas. Kelk PDF, ZIP arba RAR.`,
+    allHoriz:'Visi puslapiai jau horizontalūs ✅',
+    madeHoriz:n=>`Pasukta puslapių: ${n}. Jei kuris pasisuko ne į tą pusę — pasuk jį atskirai ⟲/⟳.`,
+    exported:n=>`ZIP paruoštas: ${n} PDF failai ✅`,
+    cleared:'Išvalyta.',
+    confirmClear:'Išvalyti visus puslapius?',
+  },
+  en: {
+    title:'PDF tool', subtitle:'Rotate · split into pages · rename · ZIP',
+    dropT:'Upload PDF, ZIP or RAR', dropS:'Tap or drop files here. Several at once is fine.',
+    privacy:'🔒 Files are never uploaded — everything runs in your browser.',
+    rarNote:'ℹ️ ZIP and PDF work fully. RAR extraction in the browser is experimental — if a RAR will not open, unpack it on your phone/computer and upload the PDF or ZIP. Export is always ZIP (browsers cannot create RAR).',
+    baseLabel:'Base name (files: “… page 1”, “… page 2” …)',
+    makeHoriz:'Make horizontal', rotAllL:'All left', rotAllR:'All right', clear:'Clear',
+    exportZip:'Download ZIP',
+    footer:'PDF tool · files are processed only on your device',
+    pages:n=>`Pages: ${n}. Each becomes a separate PDF inside the ZIP.`,
+    page:'Page', horiz:'landscape', vert:'portrait',
+    loading:'Loading…', working:'Working…',
+    added:(f,p)=>`Added: ${f} (${p} pages)`,
+    noPdf:name=>`No PDF found inside “${name}”.`,
+    badFile:name=>`Could not open “${name}”. Check the file is not damaged or password-protected.`,
+    rarFail:name=>`Could not unpack RAR “${name}” in the browser. Unpack it on your phone/computer and upload the PDF or ZIP.`,
+    unsupported:name=>`“${name}” — unsupported format. Upload PDF, ZIP or RAR.`,
+    allHoriz:'All pages are already horizontal ✅',
+    madeHoriz:n=>`Rotated pages: ${n}. If one turned the wrong way, rotate it individually ⟲/⟳.`,
+    exported:n=>`ZIP ready: ${n} PDF files ✅`,
+    cleared:'Cleared.',
+    confirmClear:'Clear all pages?',
+  }
+};
+let lang = localStorage.getItem('pdfTvarkLang') || 'lt';
+const t = () => I18N[lang];
+
+const $ = id => document.getElementById(id);
+const docs = new Map();   // id -> {id,name,bytes,pdfjs}
+let pages = [];           // {id,docId,srcName,pageIndex,w,h,extra,customName}
+let seq = 0;
+let modalPageId = null;
+
+function setStatus(msg, kind){
+  const el = $('status');
+  if(!msg){ el.style.display='none'; return; }
+  el.textContent = msg;
+  el.className = kind || '';
+  el.style.display = 'block';
+}
+function sanitize(name){
+  return (name||'').replace(/[\\/:*?"<>|]/g,'-').replace(/\s+/g,' ').trim();
+}
+function baseName(){
+  return sanitize($('baseName').value) || 'Daily allocation sheet';
+}
+function defaultName(i){
+  return pages.length > 1 ? `${baseName()} page ${i+1}` : baseName();
+}
+function pageName(p, i){
+  return sanitize(p.customName) || defaultName(i);
+}
+function effDims(p){
+  return (p.extra % 180 === 0) ? {w:p.w, h:p.h} : {w:p.h, h:p.w};
+}
+function isHoriz(p){ const d = effDims(p); return d.w >= d.h; }
+
+/* ---------- i18n ---------- */
+function applyLang(){
+  document.documentElement.lang = lang;
+  document.querySelectorAll('[data-i]').forEach(el=>{
+    const v = t()[el.dataset.i];
+    if(typeof v === 'string') el.textContent = v;
+  });
+  $('langLt').classList.toggle('on', lang==='lt');
+  $('langEn').classList.toggle('on', lang==='en');
+  renderMeta();
+}
+$('langLt').onclick = ()=>{ lang='lt'; localStorage.setItem('pdfTvarkLang',lang); applyLang(); };
+$('langEn').onclick = ()=>{ lang='en'; localStorage.setItem('pdfTvarkLang',lang); applyLang(); };
+
+/* ---------- loading files ---------- */
+const drop = $('drop'), fileInput = $('fileInput');
+drop.onclick = ()=> fileInput.click();
+fileInput.onchange = ()=>{ handleFiles([...fileInput.files]); fileInput.value=''; };
+['dragenter','dragover'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.add('over');}));
+['dragleave','drop'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.remove('over');}));
+drop.addEventListener('drop', ev=> handleFiles([...ev.dataTransfer.files]));
+document.addEventListener('paste', ev=>{
+  const files = [...(ev.clipboardData?.files||[])];
+  if(files.length) handleFiles(files);
+});
+
+async function handleFiles(files){
+  if(!files.length) return;
+  setStatus(t().working);
+  const msgs = [], errs = [];
+  for(const f of files){
+    try{ await handleOne(f.name, new Uint8Array(await f.arrayBuffer()), 0, msgs); }
+    catch(e){ errs.push(e.message || String(e)); }
+  }
+  renderAll();
+  if(errs.length) setStatus(errs.join('\n'), msgs.length ? 'warn' : 'err');
+  else setStatus(msgs.join('\n'));
+}
+
+async function handleOne(name, bytes, depth, msgs){
+  const lower = name.toLowerCase();
+  if(lower.endsWith('.pdf')){
+    const n = await addPdf(name, bytes);
+    msgs.push(t().added(name, n));
+  } else if(lower.endsWith('.zip')){
+    const zip = await JSZip.loadAsync(bytes);
+    const entries = Object.values(zip.files)
+      .filter(e=>!e.dir && /\.(pdf|zip|rar)$/i.test(e.name))
+      .sort((a,b)=>a.name.localeCompare(b.name, undefined, {numeric:true}));
+    if(!entries.length){ msgs.push(t().noPdf(name)); return; }
+    for(const e of entries){
+      const data = await e.async('uint8array');
+      const short = e.name.split('/').pop();
+      if(depth < 2) await handleOne(short, data, depth+1, msgs);
+    }
+  } else if(lower.endsWith('.rar')){
+    let extracted;
+    try{ extracted = await extractRar(bytes); }
+    catch(e){ throw new Error(t().rarFail(name)); }
+    const pdfs = extracted.filter(x=>/\.pdf$/i.test(x.name));
+    if(!pdfs.length){ msgs.push(t().noPdf(name)); return; }
+    for(const x of pdfs){
+      const short = x.name.split(/[\\/]/).pop();
+      const n = await addPdf(short, x.data);
+      msgs.push(t().added(short, n));
+    }
+  } else {
+    throw new Error(t().unsupported(name));
+  }
+}
+
+let unrarMod = null, unrarWasm = null;
+async function extractRar(bytes){
+  if(!unrarMod){
+    unrarMod = await import('https://cdn.jsdelivr.net/npm/node-unrar-js@2.0.2/+esm');
+    unrarWasm = await (await fetch(
+      'https://cdn.jsdelivr.net/npm/node-unrar-js@2.0.2/esm/js/unrar.wasm')).arrayBuffer();
+  }
+  const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  const extractor = await unrarMod.createExtractorFromData({data, wasmBinary: unrarWasm});
+  const headers = [...extractor.getFileList().fileHeaders]
+    .filter(h=>!h.flags.directory && /\.pdf$/i.test(h.name));
+  const out = [];
+  const result = extractor.extract({files: headers.map(h=>h.name)});
+  for(const f of result.files){
+    if(f.extraction) out.push({name: f.fileHeader.name, data: new Uint8Array(f.extraction)});
+  }
+  return out;
+}
+
+async function addPdf(name, bytes){
+  let pdfjs;
+  try{
+    pdfjs = await pdfjsLib.getDocument({data: bytes.slice()}).promise;
+  }catch(e){ throw new Error(t().badFile(name)); }
+  const id = ++seq;
+  docs.set(id, {id, name, bytes, pdfjs});
+  for(let i=1;i<=pdfjs.numPages;i++){
+    const page = await pdfjs.getPage(i);
+    const vp = page.getViewport({scale:1});
+    pages.push({id:++seq, docId:id, srcName:name, pageIndex:i-1,
+      w:vp.width, h:vp.height, extra:0, customName:''});
+  }
+  return pdfjs.numPages;
+}
+
+/* ---------- rendering ---------- */
+function renderAll(){
+  const grid = $('grid');
+  grid.innerHTML = '';
+  pages.forEach((p,i)=> grid.appendChild(pageCard(p,i)));
+  renderMeta();
+  pages.forEach(p=> renderThumb(p));
+}
+function renderMeta(){
+  const has = pages.length > 0;
+  $('panel').classList.toggle('show', has);
+  $('bar').classList.toggle('show', has);
+  $('count').textContent = has ? t().pages(pages.length) : '';
+  document.querySelectorAll('.page').forEach((card,i)=>{
+    const p = pages[i]; if(!p) return;
+    card.querySelector('.badge.num').textContent = `${i+1}`;
+    const ori = card.querySelector('.badge.ori');
+    ori.textContent = isHoriz(p) ? '↔ ' + t().horiz : '↕ ' + t().vert;
+    ori.classList.toggle('vert', !isHoriz(p));
+    const input = card.querySelector('input');
+    if(document.activeElement !== input) input.value = pageName(p,i);
+  });
+}
+function pageCard(p, i){
+  const card = document.createElement('div');
+  card.className = 'page'; card.dataset.id = p.id;
+  card.innerHTML = `
+    <div class="thumb"><span class="loading">${t().loading}</span>
+      <span class="badge num"></span><span class="badge ori"></span></div>
+    <div class="meta">
+      <div class="src" title=""></div>
+      <input type="text" autocomplete="off">
+      <div class="btns">
+        <button class="btn rotL" title="⟲">⟲</button>
+        <button class="btn rotR" title="⟳">⟳</button>
+        <button class="btn dl" title="PDF">⬇</button>
+        <button class="btn del" title="✕">✕</button>
+      </div>
+    </div>`;
+  card.querySelector('.src').textContent = `${p.srcName} · ${p.pageIndex+1}`;
+  card.querySelector('.src').title = p.srcName;
+  const input = card.querySelector('input');
+  input.value = pageName(p,i);
+  input.addEventListener('input', ()=>{ p.customName = input.value; });
+  input.addEventListener('blur', ()=>{ if(!sanitize(input.value)) p.customName=''; renderMeta(); });
+  card.querySelector('.thumb').onclick = ()=> openModal(p.id);
+  card.querySelector('.rotL').onclick = ()=> rotatePage(p,-90);
+  card.querySelector('.rotR').onclick = ()=> rotatePage(p, 90);
+  card.querySelector('.dl').onclick = ()=> downloadSingle(p);
+  card.querySelector('.del').onclick = ()=>{
+    pages = pages.filter(x=>x.id!==p.id);
+    renderAll();
+  };
+  return card;
+}
+async function renderInto(p, canvas, targetW){
+  const doc = docs.get(p.docId);
+  const page = await doc.pdfjs.getPage(p.pageIndex+1);
+  const base = page.getViewport({scale:1, rotation:(page.rotate + p.extra) % 360});
+  const scale = targetW / base.width;
+  const vp = page.getViewport({scale, rotation:(page.rotate + p.extra) % 360});
+  canvas.width = Math.round(vp.width);
+  canvas.height = Math.round(vp.height);
+  await page.render({canvasContext: canvas.getContext('2d'), viewport: vp}).promise;
+}
+async function renderThumb(p){
+  const card = document.querySelector(`.page[data-id="${p.id}"]`);
+  if(!card) return;
+  const thumb = card.querySelector('.thumb');
+  try{
+    const canvas = document.createElement('canvas');
+    await renderInto(p, canvas, 420);
+    thumb.querySelector('.loading')?.remove();
+    thumb.querySelector('canvas')?.remove();
+    thumb.prepend(canvas);
+  }catch(e){ console.error(e); }
+}
+function rotatePage(p, deg){
+  p.extra = ((p.extra + deg) % 360 + 360) % 360;
+  renderThumb(p); renderMeta();
+  if(modalPageId === p.id) renderModal(p);
+}
+
+/* ---------- toolbar ---------- */
+$('baseName').addEventListener('input', renderMeta);
+$('btnHorizontal').onclick = ()=>{
+  let n = 0;
+  pages.forEach(p=>{ if(!isHoriz(p)){ p.extra = (p.extra + 90) % 360; n++; renderThumb(p); } });
+  renderMeta();
+  setStatus(n ? t().madeHoriz(n) : t().allHoriz);
+};
+$('btnRotL').onclick = ()=>{ pages.forEach(p=>{ p.extra = ((p.extra-90)%360+360)%360; renderThumb(p); }); renderMeta(); };
+$('btnRotR').onclick = ()=>{ pages.forEach(p=>{ p.extra = (p.extra+90)%360; renderThumb(p); }); renderMeta(); };
+$('btnClear').onclick = ()=>{
+  if(pages.length && !confirm(t().confirmClear)) return;
+  pages = []; docs.clear(); renderAll(); setStatus(t().cleared);
+};
+
+/* ---------- modal ---------- */
+async function openModal(id){
+  modalPageId = id;
+  $('modal').classList.add('show');
+  const p = pages.find(x=>x.id===id);
+  if(p) renderModal(p);
+}
+async function renderModal(p){
+  const i = pages.indexOf(p);
+  $('modalTitle').textContent = pageName(p,i) + '.pdf';
+  try{ await renderInto(p, $('modalCanvas'), 1000); }catch(e){ console.error(e); }
+}
+$('modalClose').onclick = ()=>{ modalPageId=null; $('modal').classList.remove('show'); };
+$('modal').addEventListener('click', e=>{ if(e.target.id==='modal') $('modalClose').click(); });
+$('modalRotL').onclick = ()=>{ const p=pages.find(x=>x.id===modalPageId); if(p) rotatePage(p,-90); };
+$('modalRotR').onclick = ()=>{ const p=pages.find(x=>x.id===modalPageId); if(p) rotatePage(p, 90); };
+
+/* ---------- export ---------- */
+const pdfLibCache = new Map();
+async function makePagePdf(p){
+  if(!pdfLibCache.has(p.docId)){
+    pdfLibCache.set(p.docId, await PDFLib.PDFDocument.load(docs.get(p.docId).bytes.slice()));
+  }
+  const src = pdfLibCache.get(p.docId);
+  const out = await PDFLib.PDFDocument.create();
+  const [copied] = await out.copyPages(src, [p.pageIndex]);
+  const orig = copied.getRotation().angle || 0;
+  copied.setRotation(PDFLib.degrees(((orig + p.extra) % 360 + 360) % 360));
+  out.addPage(copied);
+  return out.save();
+}
+function saveBlob(blob, name){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 4000);
+}
+async function downloadSingle(p){
+  const i = pages.indexOf(p);
+  const bytes = await makePagePdf(p);
+  saveBlob(new Blob([bytes], {type:'application/pdf'}), pageName(p,i) + '.pdf');
+}
+$('btnZip').onclick = async ()=>{
+  if(!pages.length) return;
+  const btn = $('btnZip'); btn.disabled = true;
+  setStatus(t().working);
+  try{
+    const zip = new JSZip();
+    const used = new Map();
+    for(let i=0;i<pages.length;i++){
+      let name = pageName(pages[i], i);
+      const seen = used.get(name.toLowerCase()) || 0;
+      used.set(name.toLowerCase(), seen+1);
+      if(seen) name = `${name} (${seen+1})`;
+      zip.file(name + '.pdf', await makePagePdf(pages[i]));
+    }
+    const blob = await zip.generateAsync({type:'blob', compression:'DEFLATE'});
+    saveBlob(blob, baseName() + '.zip');
+    setStatus(t().exported(pages.length));
+  }catch(e){
+    console.error(e); setStatus(String(e.message||e), 'err');
+  }finally{ btn.disabled = false; }
+};
+
+applyLang();
+</script>
+</body>
+</html>
